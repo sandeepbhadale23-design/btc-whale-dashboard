@@ -1,0 +1,104 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BTC Whale Live Dashboard</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1220;color:#e5e7eb;font-family:Arial,sans-serif;padding:18px}
+h1{font-size:24px;color:#f8fafc}
+.sub{color:#94a3b8;font-size:13px}
+.status{padding:10px;background:#172033;border-radius:8px;margin:15px 0}
+.green{color:#22c55e}.red{color:#ef4444}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:15px}
+.card{background:#141f32;border:1px solid #26354d;border-radius:12px;padding:15px}
+h2{font-size:17px;margin-top:0}
+table{width:100%;font-size:13px;border-collapse:collapse}
+td,th{text-align:right;padding:7px;border-bottom:1px solid #26354d}
+td:first-child,th:first-child{text-align:left}
+.buy{color:#22c55e}.sell{color:#ef4444}
+.big{font-size:21px;font-weight:bold;margin:8px 0}
+#trades{max-height:320px;overflow:auto}
+.trade{padding:8px;border-bottom:1px solid #26354d;font-size:13px}
+</style>
+</head>
+<body>
+<h1>🐋 BTC Whale Live Dashboard</h1>
+<div class="sub">BTCUSDT Futures · Public Binance Market Data</div>
+<div class="status" id="status">Connecting to live market...</div>
+
+<div class="grid">
+<div class="card">
+<h2>Bitcoin Price</h2>
+<div class="big" id="price">--</div>
+<div class="sub">Live BTCUSDT price</div>
+</div>
+<div class="card">
+<h2>Order Book Walls</h2>
+<p class="buy">Largest visible BUY wall</p>
+<div class="big" id="bidwall">--</div>
+<p class="sell">Largest visible SELL wall</p>
+<div class="big" id="askwall">--</div>
+<div class="sub">Top 20 visible price levels</div>
+</div>
+<div class="card">
+<h2>Live Order Book</h2>
+<table>
+<thead><tr><th>BUY price</th><th>BTC</th><th>SELL price</th><th>BTC</th></tr></thead>
+<tbody id="book"></tbody>
+</table>
+</div>
+<div class="card">
+<h2>Recent Large Trades</h2>
+<div class="sub">Trade value above $100,000</div>
+<div id="trades">Waiting for trades...</div>
+</div>
+</div>
+<script>
+const statusBox=document.getElementById("status");
+const tradeBox=document.getElementById("trades");
+let ws;
+function connect(){
+  statusBox.textContent="Connecting...";
+  ws=new WebSocket("wss://fstream.binance.com/stream?streams=btcusdt@depth20@100ms/btcusdt@aggTrade");
+  ws.onopen=()=>{statusBox.innerHTML='<span class="green">● LIVE</span> Connected to Binance Futures';};
+  ws.onmessage=e=>{
+    const packet=JSON.parse(e.data);
+    const d=packet.data;
+    if(packet.stream.includes("@depth")){
+      const bids=d.bids||[];
+      const asks=d.asks||[];
+      const bid=bids.map(x=>({p:+x[0],q:+x[1],v:+x[0]*+x[1]}));
+      const ask=asks.map(x=>({p:+x[0],q:+x[1],v:+x[0]*+x[1]}));
+      if(bid.length)document.getElementById("price").textContent="$"+bid[0].p.toLocaleString();
+      const bw=bid.reduce((a,b)=>b.v>a.v?b:a,{v:0});
+      const aw=ask.reduce((a,b)=>b.v>a.v?b:a,{v:0});
+      document.getElementById("bidwall").textContent="$"+bw.v.toLocaleString("en-US",{maximumFractionDigits:0})+" @ "+bw.p;
+      document.getElementById("askwall").textContent="$"+aw.v.toLocaleString("en-US",{maximumFractionDigits:0})+" @ "+aw.p;
+      document.getElementById("book").innerHTML=Array.from({length:10},(_,i)=>{
+        const b=bid[i],a=ask[i];
+        return `<tr><td class="buy">${b?b.p:"-"}</td><td>${b?b.q.toFixed(3):"-"}</td><td class="sell">${a?a.p:"-"}</td><td>${a?a.q.toFixed(3):"-"}</td></tr>`;
+      }).join("");
+    }
+    if(packet.stream.includes("@aggTrade")){
+      const p=+d.p,q=+d.q,value=p*q;
+      if(value>=100000){
+        const side=d.m?"BUY":"SELL";
+        const cls=d.m?"sell":"buy";
+        const item=document.createElement("div");
+        item.className="trade "+cls;
+        item.textContent=side+" | $"+value.toLocaleString("en-US",{maximumFractionDigits:0})+" | Price $"+p.toLocaleString();
+        tradeBox.prepend(item);
+        while(tradeBox.children.length>30)tradeBox.lastChild.remove();
+      }
+    }
+  };
+  ws.onerror=()=>{statusBox.textContent="Connection error. Reconnecting...";};
+  ws.onclose=()=>{statusBox.textContent="Disconnected. Reconnecting in 5 seconds...";setTimeout(connect,5000);};
+}
+connect();
+</script>
+</body>
+</html>
