@@ -60,45 +60,103 @@ td:first-child,th:first-child{text-align:left}
 const statusBox=document.getElementById("status");
 const tradeBox=document.getElementById("trades");
 let ws;
-function connect(){
-  statusBox.textContent="Connecting...";
-  ws=new WebSocket("wss://fstream.binance.com/stream?streams=btcusdt@depth20@100ms/btcusdt@aggTrade");
-  ws.onopen=()=>{statusBox.innerHTML='<span class="green">● LIVE</span> Connected to Binance Futures';};
-  ws.onmessage=e=>{
-    const packet=JSON.parse(e.data);
-    const d=packet.data;
-    if(packet.stream.includes("@depth")){
-      const bids=d.bids||[];
-      const asks=d.asks||[];
-      const bid=bids.map(x=>({p:+x[0],q:+x[1],v:+x[0]*+x[1]}));
-      const ask=asks.map(x=>({p:+x[0],q:+x[1],v:+x[0]*+x[1]}));
-      if(bid.length)document.getElementById("price").textContent="$"+bid[0].p.toLocaleString();
-      const bw=bid.reduce((a,b)=>b.v>a.v?b:a,{v:0});
-      const aw=ask.reduce((a,b)=>b.v>a.v?b:a,{v:0});
-      document.getElementById("bidwall").textContent="$"+bw.v.toLocaleString("en-US",{maximumFractionDigits:0})+" @ "+bw.p;
-      document.getElementById("askwall").textContent="$"+aw.v.toLocaleString("en-US",{maximumFractionDigits:0})+" @ "+aw.p;
-      document.getElementById("book").innerHTML=Array.from({length:10},(_,i)=>{
-        const b=bid[i],a=ask[i];
-        return `<tr><td class="buy">${b?b.p:"-"}</td><td>${b?b.q.toFixed(3):"-"}</td><td class="sell">${a?a.p:"-"}</td><td>${a?a.q.toFixed(3):"-"}</td></tr>`;
-      }).join("");
+
+let reconnectTimer;
+
+function connect() {
+  statusBox.textContent = "Connecting to Binance Futures...";
+
+  const handleMessage = (e) => {
+    const packet = JSON.parse(e.data);
+    const d = packet.data;
+
+    if (packet.stream.includes("depth")) {
+      const bids = d.bids || d.b || [];
+      const asks = d.asks || d.a || [];
+
+      const bid = bids.map(([p,q]) => ({
+        p:+p, q:+q, v:+p*+q
+      }));
+
+      const ask = asks.map(([p,q]) => ({
+        p:+p, q:+q, v:+p*+q
+      }));
+
+      if (bid.length)
+        document.getElementById("price").textContent =
+          "$" + bid[0].p.toLocaleString();
+
+      const bw = bid.reduce((a,b) => b.v>a.v?b:a,{v:0});
+      const aw = ask.reduce((a,b) => b.v>a.v?b:a,{v:0});
+
+      document.getElementById("bidwall").textContent =
+        "$" + bw.v.toLocaleString("en-US",{maximumFractionDigits:0}) +
+        " @ " + bw.p;
+
+      document.getElementById("askwall").textContent =
+        "$" + aw.v.toLocaleString("en-US",{maximumFractionDigits:0}) +
+        " @ " + aw.p;
+
+      document.getElementById("book").innerHTML =
+        Array.from({length:10},(_,i)=>{
+          const b=bid[i], a=ask[i];
+          return `<tr><td class="buy">${b?.p||"-"}</td><td>${b?.q.toFixed(3)||"-"}</td><td class="sell">${a?.p||"-"}</td><td>${a?.q.toFixed(3)||"-"}</td></tr>`;
+        }).join("");
     }
-    if(packet.stream.includes("@aggTrade")){
-      const p=+d.p,q=+d.q,value=p*q;
-      if(value>=100000){
+
+    if (packet.stream.includes("aggTrade")) {
+      const p=+d.p, q=+d.q, value=p*q;
+
+      if (value>=100000) {
         const side=d.m?"BUY":"SELL";
         const cls=d.m?"sell":"buy";
         const item=document.createElement("div");
+
         item.className="trade "+cls;
-        item.textContent=side+" | $"+value.toLocaleString("en-US",{maximumFractionDigits:0})+" | Price $"+p.toLocaleString();
+        item.textContent=side+" | $"+
+          value.toLocaleString("en-US",{maximumFractionDigits:0})+
+          " | Price $"+p.toLocaleString();
+
         tradeBox.prepend(item);
-        while(tradeBox.children.length>30)tradeBox.lastChild.remove();
+
+        while(tradeBox.children.length>30)
+          tradeBox.lastChild.remove();
       }
     }
   };
-  ws.onerror=()=>{statusBox.textContent="Connection error. Reconnecting...";};
-  ws.onclose=()=>{statusBox.textContent="Disconnected. Reconnecting in 5 seconds...";setTimeout(connect,5000);};
+
+  const depthWs = new WebSocket(
+    "wss://fstream.binance.com/public/stream?streams=btcusdt@depth20@100ms"
+  );
+
+  const tradeWs = new WebSocket(
+    "wss://fstream.binance.com/market/stream?streams=btcusdt@aggTrade"
+  );
+
+  let opened = 0;
+
+  [depthWs, tradeWs].forEach(ws => {
+    ws.onopen = () => {
+      opened++;
+      if (opened === 2) {
+        statusBox.innerHTML =
+          '<span class="green">LIVE</span> Connected to Binance Futures';
+      }
+    };
+
+    ws.onmessage = handleMessage;
+
+    ws.onerror = () => {
+      statusBox.textContent = "Connection error. Reconnecting...";
+    };
+
+    ws.onclose = () => {
+      statusBox.textContent = "Disconnected. Reconnecting in 5 seconds...";
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(connect, 5000);
+    };
+  });
 }
+
 connect();
-</script>
-</body>
-</html>
+
