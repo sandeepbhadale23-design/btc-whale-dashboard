@@ -1,214 +1,438 @@
-
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
 <title>BTC Whale Live Dashboard</title>
+
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#0b1220;color:#e5e7eb;font-family:Arial,sans-serif;padding:18px}
+body{
+ margin:0;
+ background:#0b1220;
+ color:#e5e7eb;
+ font-family:Arial,sans-serif;
+ padding:18px
+}
 h1{font-size:24px;color:#f8fafc}
 .sub{color:#94a3b8;font-size:13px}
-.status{padding:10px;background:#172033;border-radius:8px;margin:15px 0}
-.green{color:#22c55e}.red{color:#ef4444}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:15px}
-.card{background:#141f32;border:1px solid #26354d;border-radius:12px;padding:15px}
+.status{
+ padding:10px;
+ background:#172033;
+ border-radius:8px;
+ margin:15px 0
+}
+.green{color:#22c55e}
+.red{color:#ef4444}
+.grid{
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(280px,1fr));
+ gap:15px
+}
+.card{
+ background:#141f32;
+ border:1px solid #26354d;
+ border-radius:12px;
+ padding:15px;
+ min-width:0
+}
 h2{font-size:17px;margin-top:0}
-table{width:100%;font-size:13px;border-collapse:collapse}
-td,th{text-align:right;padding:7px;border-bottom:1px solid #26354d}
+table{
+ width:100%;
+ font-size:13px;
+ border-collapse:collapse
+}
+td,th{
+ text-align:right;
+ padding:7px;
+ border-bottom:1px solid #26354d
+}
 td:first-child,th:first-child{text-align:left}
-.buy{color:#22c55e}.sell{color:#ef4444}
-.big{font-size:21px;font-weight:bold;margin:8px 0}
+.buy{color:#22c55e}
+.sell{color:#ef4444}
+.big{
+ font-size:21px;
+ font-weight:bold;
+ margin:8px 0;
+ overflow-wrap:anywhere
+}
 #trades{max-height:320px;overflow:auto}
-.trade{padding:8px;border-bottom:1px solid #26354d;font-size:13px}
+.trade{
+ padding:8px;
+ border-bottom:1px solid #26354d;
+ font-size:13px
+}
+.small{font-size:12px;color:#94a3b8}
 </style>
 </head>
+
 <body>
 
 <h1>🐋 BTC Whale Live Dashboard</h1>
-<div class="sub">BTCUSDT Futures · Binance Public Market Data</div>
-<div class="status" id="status">Connecting to Binance...</div>
+
+<div class="sub">
+BTCUSDT USD-M Futures · Public Binance Market Data
+</div>
+
+<div class="status" id="status">
+Connecting to Binance Futures...
+</div>
 
 <div class="grid">
-  <div class="card">
-    <h2>Bitcoin Price</h2>
-    <div class="big" id="price">--</div>
-    <div class="sub">Live BTCUSDT traded price</div>
-  </div>
 
-  <div class="card">
-    <h2>Order Book Walls</h2>
-    <p class="buy">Largest visible BUY wall</p>
-    <div class="big" id="bidwall">--</div>
-    <p class="sell">Largest visible SELL wall</p>
-    <div class="big" id="askwall">--</div>
-    <div class="sub">Top 20 visible price levels</div>
-  </div>
+<div class="card">
+<h2>Bitcoin Price</h2>
+<div class="big" id="price">--</div>
+<div class="sub">Live BTCUSDT price</div>
+</div>
 
-  <div class="card">
-    <h2>Live Order Book</h2>
-    <table>
-      <thead>
-        <tr><th>BUY price</th><th>BTC</th><th>SELL price</th><th>BTC</th></tr>
-      </thead>
-      <tbody id="book"></tbody>
-    </table>
-  </div>
+<div class="card">
+<h2>Order Book Walls</h2>
 
-  <div class="card">
-    <h2>Recent Large Trades</h2>
-    <div class="sub">Trade value above $100,000</div>
-    <div id="trades">Waiting for trades...</div>
-  </div>
+<p class="buy">Largest visible BUY wall</p>
+<div class="big" id="bidwall">--</div>
+
+<p class="sell">Largest visible SELL wall</p>
+<div class="big" id="askwall">--</div>
+
+<div class="small">
+Visible order book liquidity
+</div>
+</div>
+
+<div class="card">
+<h2>Live Order Book</h2>
+
+<table>
+<thead>
+<tr>
+<th>BUY price</th>
+<th>BTC</th>
+<th>SELL price</th>
+<th>BTC</th>
+</tr>
+</thead>
+
+<tbody id="book">
+<tr>
+<td colspan="4">Waiting for order book...</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<div class="card">
+<h2>Recent Large Trades</h2>
+<div class="sub">Trade value above $100,000</div>
+<div id="trades">Waiting for trades...</div>
+</div>
+
 </div>
 
 <script>
+
+(() => {
+
 const $ = id => document.getElementById(id);
+
+const statusBox = $("status");
+const tradeBox = $("trades");
+
+let depthSocket = null;
+let tradeSocket = null;
+
+let depthTimer = null;
+let tradeTimer = null;
 
 let depthConnected = false;
 let tradeConnected = false;
 
-function updateStatus(){
-  if(depthConnected && tradeConnected){
-    $("status").innerHTML =
-      '<span class="green">LIVE</span> Both Binance feeds connected';
-  } else {
-    $("status").innerHTML =
-      '<span class="red">CONNECTING</span> Order Book: ' +
-      (depthConnected ? "LIVE" : "Waiting") +
-      " | Trades: " +
-      (tradeConnected ? "LIVE" : "Waiting");
+let stopped = false;
+
+const RECONNECT_MS = 5000;
+const MIN_TRADE_USD = 100000;
+
+function setStatus(){
+
+ if(depthConnected && tradeConnected){
+
+  statusBox.innerHTML =
+  '<span class="green">LIVE</span> Both Binance feeds connected';
+
+ }else{
+
+  statusBox.textContent =
+  "Order book: " +
+  (depthConnected ? "LIVE" : "Connecting") +
+  " | Trades: " +
+  (tradeConnected ? "LIVE" : "Connecting");
+
+ }
+
+}
+
+function showWall(id,wall){
+
+ if(!wall || !wall.value){
+
+  $(id).textContent="--";
+  return;
+
+ }
+
+ $(id).textContent =
+ "$"+wall.value.toLocaleString("en-US",{
+ maximumFractionDigits:0
+ })+
+ " @ $"+wall.price.toLocaleString("en-US",{
+ maximumFractionDigits:2
+ });
+
+}
+
+function handleDepthMessage(event){
+
+ let packet;
+
+ try{
+  packet=JSON.parse(event.data);
+ }catch(e){
+  return;
+ }
+
+ const d=packet.data || packet;
+
+ const bidsRaw=d.b || d.bids || [];
+ const asksRaw=d.a || d.asks || [];
+
+ const bids=bidsRaw.map(([p,q])=>({
+  price:Number(p),
+  qty:Number(q)
+ })).filter(x=>x.price>0 && x.qty>0);
+
+ const asks=asksRaw.map(([p,q])=>({
+  price:Number(p),
+  qty:Number(q)
+ })).filter(x=>x.price>0 && x.qty>0);
+
+ const bidWall=bids.reduce((best,x)=>
+  x.price*x.qty >
+  (best ? best.price*best.qty : 0)
+  ? x : best,null);
+
+ const askWall=asks.reduce((best,x)=>
+  x.price*x.qty >
+  (best ? best.price*best.qty : 0)
+  ? x : best,null);
+
+ showWall(
+  "bidwall",
+  bidWall && {
+   price:bidWall.price,
+   value:bidWall.price*bidWall.qty
   }
+ );
+
+ showWall(
+  "askwall",
+  askWall && {
+   price:askWall.price,
+   value:askWall.price*askWall.qty
+  }
+ );
+
+ $("book").innerHTML =
+ Array.from({length:10},(_,i)=>{
+
+  const b=bids[i];
+  const a=asks[i];
+
+  return `
+  <tr>
+   <td class="buy">${b ? b.price.toLocaleString("en-US") : "-"}</td>
+   <td>${b ? b.qty.toFixed(3) : "-"}</td>
+   <td class="sell">${a ? a.price.toLocaleString("en-US") : "-"}</td>
+   <td>${a ? a.qty.toFixed(3) : "-"}</td>
+  </tr>
+  `;
+
+ }).join("");
+
+}
+
+function handleTradeMessage(event){
+
+ let packet;
+
+ try{
+  packet=JSON.parse(event.data);
+ }catch(e){
+  return;
+ }
+
+ const d=packet.data || packet;
+
+ if(d.e!=="aggTrade") return;
+
+ const price=Number(d.p);
+ const qty=Number(d.q);
+
+ const value=price*qty;
+
+ if(!(price>0) || !(qty>0)) return;
+
+ $("price").textContent =
+ "$"+price.toLocaleString("en-US",{
+ maximumFractionDigits:2
+ });
+
+ if(value<MIN_TRADE_USD) return;
+
+ // m=true means aggressive SELL.
+
+ const side=d.m ? "SELL" : "BUY";
+ const cls=d.m ? "sell" : "buy";
+
+ const item=document.createElement("div");
+
+ item.className="trade "+cls;
+
+ item.textContent =
+ side+
+ " | $"+
+ value.toLocaleString("en-US",{
+ maximumFractionDigits:0
+ })+
+ " | "+
+ qty.toFixed(4)+
+ " BTC | Price $"+
+ price.toLocaleString("en-US",{
+ maximumFractionDigits:2
+ });
+
+ tradeBox.prepend(item);
+
+ while(tradeBox.children.length>30){
+  tradeBox.lastChild.remove();
+ }
+
 }
 
 function connectDepth(){
-  const ws = new WebSocket(
-    "wss://fstream.binance.com/public/ws/btcusdt@depth20@100ms"
-  );
 
-  ws.onopen = () => {
-    depthConnected = true;
-    updateStatus();
+ if(stopped) return;
+
+ clearTimeout(depthTimer);
+
+ depthConnected=false;
+ setStatus();
+
+ const url =
+ "wss://fstream.binance.com/public/stream?streams=btcusdt@depth20@100ms";
+
+ try{
+
+  depthSocket=new WebSocket(url);
+
+  depthSocket.onopen=()=>{
+   depthConnected=true;
+   setStatus();
   };
 
-  ws.onmessage = event => {
-    try {
-      const d = JSON.parse(event.data);
+  depthSocket.onmessage=handleDepthMessage;
 
-      const bids = d.b || d.bids || [];
-      const asks = d.a || d.asks || [];
-
-      const bid = bids.map(([p,q]) => ({
-        p:Number(p), q:Number(q), v:Number(p)*Number(q)
-      }));
-
-      const ask = asks.map(([p,q]) => ({
-        p:Number(p), q:Number(q), v:Number(p)*Number(q)
-      }));
-
-      if(!bid.length || !ask.length) return;
-
-      const bw = bid.reduce((a,b) => b.v > a.v ? b : a);
-      const aw = ask.reduce((a,b) => b.v > a.v ? b : a);
-
-      $("bidwall").textContent =
-        "$" + bw.v.toLocaleString("en-US",{maximumFractionDigits:0}) +
-        " @ " + bw.p.toLocaleString("en-US");
-
-      $("askwall").textContent =
-        "$" + aw.v.toLocaleString("en-US",{maximumFractionDigits:0}) +
-        " @ " + aw.p.toLocaleString("en-US");
-
-      $("book").innerHTML = Array.from({length:10},(_,i)=>{
-        const b=bid[i], a=ask[i];
-        return `<tr>
-          <td class="buy">${b ? b.p.toLocaleString("en-US") : "-"}</td>
-          <td>${b ? b.q.toFixed(3) : "-"}</td>
-          <td class="sell">${a ? a.p.toLocaleString("en-US") : "-"}</td>
-          <td>${a ? a.q.toFixed(3) : "-"}</td>
-        </tr>`;
-      }).join("");
-
-    } catch(err) {
-      console.error("Order book parsing error:",err);
-    }
+  depthSocket.onerror=()=>{
+   depthConnected=false;
+   setStatus();
   };
 
-  ws.onerror = () => {
-    depthConnected = false;
-    updateStatus();
-    console.error("Order book WebSocket error");
+  depthSocket.onclose=()=>{
+
+   depthConnected=false;
+   setStatus();
+
+   if(!stopped){
+    depthTimer=setTimeout(connectDepth,RECONNECT_MS);
+   }
+
   };
 
-  ws.onclose = () => {
-    depthConnected = false;
-    updateStatus();
-    setTimeout(connectDepth,5000);
-  };
+ }catch(e){
+
+  depthTimer=setTimeout(connectDepth,RECONNECT_MS);
+
+ }
+
 }
 
 function connectTrades(){
-  const ws = new WebSocket(
-    "wss://fstream.binance.com/market/ws/btcusdt@aggTrade"
-  );
 
-  ws.onopen = () => {
-    tradeConnected = true;
-    updateStatus();
+ if(stopped) return;
+
+ clearTimeout(tradeTimer);
+
+ tradeConnected=false;
+ setStatus();
+
+ const url =
+ "wss://fstream.binance.com/market/stream?streams=btcusdt@aggTrade";
+
+ try{
+
+  tradeSocket=new WebSocket(url);
+
+  tradeSocket.onopen=()=>{
+   tradeConnected=true;
+   setStatus();
   };
 
-  ws.onmessage = event => {
-    try {
-      const d = JSON.parse(event.data);
+  tradeSocket.onmessage=handleTradeMessage;
 
-      if(d.e !== "aggTrade") return;
-
-      const p = Number(d.p);
-      const q = Number(d.q);
-      const value = p*q;
-
-      $("price").textContent =
-        "$" + p.toLocaleString("en-US");
-
-      if(value >= 100000){
-        const side = d.m ? "SELL" : "BUY";
-        const cls = d.m ? "sell" : "buy";
-
-        const item = document.createElement("div");
-        item.className = "trade " + cls;
-        item.textContent =
-          side + " | $" +
-          value.toLocaleString("en-US",{maximumFractionDigits:0}) +
-          " | " + q.toFixed(4) + " BTC | Price $" +
-          p.toLocaleString("en-US");
-
-        $("trades").prepend(item);
-
-        while($("trades").children.length > 30){
-          $("trades").lastChild.remove();
-        }
-      }
-    } catch(err) {
-      console.error("Trade parsing error:",err);
-    }
+  tradeSocket.onerror=()=>{
+   tradeConnected=false;
+   setStatus();
   };
 
-  ws.onerror = () => {
-    tradeConnected = false;
-    updateStatus();
-    console.error("Trade WebSocket error");
+  tradeSocket.onclose=()=>{
+
+   tradeConnected=false;
+   setStatus();
+
+   if(!stopped){
+    tradeTimer=setTimeout(connectTrades,RECONNECT_MS);
+   }
+
   };
 
-  ws.onclose = () => {
-    tradeConnected = false;
-    updateStatus();
-    setTimeout(connectTrades,5000);
-  };
+ }catch(e){
+
+  tradeTimer=setTimeout(connectTrades,RECONNECT_MS);
+
+ }
+
 }
+
+window.addEventListener("beforeunload",()=>{
+
+ stopped=true;
+
+ clearTimeout(depthTimer);
+ clearTimeout(tradeTimer);
+
+ if(depthSocket) depthSocket.close();
+ if(tradeSocket) tradeSocket.close();
+
+});
 
 connectDepth();
 connectTrades();
+
+})();
+
 </script>
+
 </body>
 </html>
+```
